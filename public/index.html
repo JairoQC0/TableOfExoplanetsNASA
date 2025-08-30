@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <title>Exoplanetas - NASA Exoplanet Archive</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link
+      rel="stylesheet"
+      href="https://aladin.cds.unistra.fr/AladinLite/api/v3/latest/aladin.min.css"
+    />
+    <script src="https://aladin.cds.unistra.fr/AladinLite/api/v3/latest/aladin.min.js"></script>
+  </head>
+  <body class="bg-gray-50">
+    <div class="max-w-6xl mx-auto p-6">
+      <h1 class="text-2xl font-bold mb-4">Exoplanetas recientes</h1>
+
+      <form id="filters" class="flex items-end gap-3 mb-4">
+        <div>
+          <label class="block text-sm font-medium">Año mínimo</label>
+          <input
+            id="yearMin"
+            type="number"
+            value="2016"
+            class="border rounded px-3 py-2 w-32"
+          />
+        </div>
+        <div>
+          <label class="block text-sm font-medium">Cantidad</label>
+          <input
+            id="limit"
+            type="number"
+            value="20"
+            class="border rounded px-3 py-2 w-24"
+          />
+        </div>
+        <button type="submit" class="bg-black text-white px-4 py-2 rounded">
+          Buscar
+        </button>
+      </form>
+
+      <div class="overflow-auto border rounded-lg bg-white shadow">
+        <table class="min-w-full text-sm">
+          <thead class="bg-gray-100">
+            <tr>
+              <th class="p-3 text-left">Planeta</th>
+              <th class="p-3 text-left">Estrella</th>
+              <th class="p-3 text-left">Año</th>
+              <th class="p-3 text-left">Método</th>
+              <th class="p-3 text-left">Período (d)</th>
+              <th class="p-3 text-left">Radio (R⊕)</th>
+              <th class="p-3 text-left">Masa (M⊕)</th>
+              <th class="p-3 text-left">T<sub>eq</sub> (K)</th>
+              <th class="p-3 text-left">Distancia (pc)</th>
+              <th class="p-3 text-left">#Estrellas</th>
+              <th class="p-3 text-left">#Planetas</th>
+              <th class="p-3 text-left">Acción</th>
+            </tr>
+          </thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+
+      <div
+        id="skyModal"
+        class="fixed inset-0 hidden bg-black/60 items-center justify-center p-4"
+      >
+        <div class="bg-white rounded-xl w-full max-w-3xl shadow-lg">
+          <div class="flex justify-between items-center p-3 border-b">
+            <div>
+              <h2 id="skyTitle" class="font-semibold"></h2>
+              <p id="skyCoords" class="text-xs text-gray-500"></p>
+            </div>
+            <button id="closeModal" class="px-3 py-1 rounded bg-gray-200">
+              Cerrar
+            </button>
+          </div>
+          <div id="aladin-root" class="w-full h-[480px]"></div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const tbody = document.getElementById("tbody");
+      const form = document.getElementById("filters");
+      const yearMinEl = document.getElementById("yearMin");
+      const limitEl = document.getElementById("limit");
+      const skyModal = document.getElementById("skyModal");
+      const closeModal = document.getElementById("closeModal");
+      const skyTitle = document.getElementById("skyTitle");
+      const skyCoords = document.getElementById("skyCoords");
+      let aladin;
+
+      closeModal.onclick = () => {
+        skyModal.classList.add("hidden");
+        if (aladin) {
+          aladin.destroy();
+          aladin = null;
+        }
+      };
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        loadData();
+      });
+
+      async function loadData() {
+        tbody.innerHTML = `<tr><td class="p-3" colspan="12">Cargando...</td></tr>`;
+        const yearMin = Number(yearMinEl.value || 2016);
+        const limit = Number(limitEl.value || 20);
+        const res = await fetch(
+          `/api/exoplanets?yearMin=${yearMin}&limit=${limit}`
+        );
+        const json = await res.json();
+        const items = json.items || [];
+
+        if (!items.length) {
+          tbody.innerHTML = `<tr><td class="p-3" colspan="12">Sin resultados.</td></tr>`;
+          return;
+        }
+
+        tbody.innerHTML = items
+          .map((row) => {
+            const f = (x) => (x === null || x === "" ? "—" : x);
+            const nasaLink = `https://exoplanetarchive.ipac.caltech.edu/overview/${encodeURIComponent(
+              row.pl_name
+            )}`;
+            return `
+          <tr class="border-b hover:bg-gray-50">
+            <td class="p-3 font-medium">${f(row.pl_name)}</td>
+            <td class="p-3">${f(row.hostname)}</td>
+            <td class="p-3">${f(row.disc_year)}</td>
+            <td class="p-3">${f(row.discoverymethod)}</td>
+            <td class="p-3">${f(row.pl_orbper)}</td>
+            <td class="p-3">${f(row.pl_rade)}</td>
+            <td class="p-3">${f(row.pl_bmasse)}</td>
+            <td class="p-3">${f(row.pl_eqt)}</td>
+            <td class="p-3">${f(row.sy_dist)}</td>
+            <td class="p-3">${f(row.sy_snum)}</td>
+            <td class="p-3">${f(row.sy_pnum)}</td>
+            <td class="p-3 space-x-1">
+              ${
+                row.ra && row.dec
+                  ? `<button class="px-2 py-1 rounded bg-black text-white"
+                      onclick="showSky('${row.pl_name.replace(/'/g, "\\'")}',${
+                      row.ra
+                    },${row.dec})">Ver cielo</button>`
+                  : ""
+              }
+              <a href="${nasaLink}" target="_blank" class="px-2 py-1 rounded bg-blue-600 text-white">Ficha NASA</a>
+            </td>
+          </tr>
+        `;
+          })
+          .join("");
+      }
+
+      window.showSky = (name, ra, dec) => {
+        skyTitle.textContent = name;
+        skyCoords.textContent = `RA: ${ra.toFixed(4)}°, Dec: ${dec.toFixed(
+          4
+        )}°`;
+        skyModal.classList.remove("hidden");
+        aladin = A.aladin("#aladin-root", {
+          survey: "P/DSS2/color",
+          fov: 0.2,
+          target: `${ra} ${dec}`,
+        });
+        const cat = A.catalog({ name: "Posición", color: "#ff0000" });
+        cat.addSources([A.marker(ra, dec, { popupTitle: name })]);
+        aladin.addCatalog(cat);
+      };
+
+      loadData();
+    </script>
+  </body>
+</html>
